@@ -1,0 +1,25 @@
+// Native Play Billing for Bonus bundles only. God Potions stay on
+// react-native-iap, so this pins the last 8.x Billing Library (8.3.0):
+// current, supported until Aug 2027, compileSdk 34+ / minSdk 23, and it
+// does not force a PBL 9 upgrade underneath react-native-iap. The APIs
+// used here (queryProductDetailsAsync, launchBillingFlow, consumeAsync,
+// enableAutoServiceReconnection) are the same in 8.x and 9.x.
+apply plugin: 'com.android.library'
+apply plugin: 'expo-module-gradle-plugin'
+
+group = 'expo.modules.bonusbilling'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.bonusbilling"
+  defaultConfig {
+    minSdkVersion 24
+  }
+  lintOptions {
+    abortOnError false
+  }
+}
+
+dependencies {
+  implementation 'com.android.billingclient:billing-ktx:8.3.0'
+}
