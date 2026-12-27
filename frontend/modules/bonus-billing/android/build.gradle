@@ -4,19 +4,25 @@
 // does not force a PBL 9 upgrade underneath react-native-iap. The APIs
 // used here (queryProductDetailsAsync, launchBillingFlow, consumeAsync,
 // enableAutoServiceReconnection) are the same in 8.x and 9.x.
-apply plugin: 'com.android.library'
-apply plugin: 'expo-module-gradle-plugin'
+//
+// AGP 9 DSL: plugins block, minSdk, lint. The pre-AGP-9 forms of
+// those blocks were removed in AGP 9 and fail the build at
+// configuration time.
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
 
 group = 'expo.modules.bonusbilling'
 version = '1.0.0'
 
 android {
-  namespace "expo.modules.bonusbilling"
+  namespace = "expo.modules.bonusbilling"
   defaultConfig {
-    minSdkVersion 24
+    minSdk = 24
   }
-  lintOptions {
-    abortOnError false
+  lint {
+    abortOnError = false
   }
 }
 
