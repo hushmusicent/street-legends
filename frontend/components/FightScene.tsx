@@ -5,6 +5,9 @@ import { View, Text, StyleSheet, Image, TouchableOpacity, ScrollView, Dimensions
 import { Ionicons } from '@expo/vector-icons';
 import { FIGHT_BG, PLAYER_SPRITES, PLAYER_WEAPON_SPRITES, ENEMY_SPRITES } from '../assets/fight/fightSprites';
 import { getEnemyBattleImage } from '../assets/enemyImages';
+import { createAudioPlayer } from 'expo-audio';
+import { useGameStore } from '../stores/gameStore';
+import { FIGHT_SFX } from '../assets/fight/fightSfx';
 
 const { width: W } = Dimensions.get('window');
 
@@ -145,62 +148,176 @@ interface Props {
 
 type Phase = 'idle' | 'pAtk' | 'eReact' | 'eAtk' | 'pReact';
 
-function Projectile({ kind, color, dir, prog }: { kind: string; color: string; dir: 1 | -1; prog: number }) {
-  // prog 0..6, travels across the gap between fighters (y = muzzle line)
+// FIGHT_PROJECTILE_ORIGIN_V1: muzzle anchors measured from actual sprite art.
+// [sprite aspect w/h, muzzle fx, muzzle fy] in shoot pose (swing pose for energy melee).
+const ENEMY_MUZZLE: Record<string, [number, number, number]> = {
+  assassin: [0.939, 0.825, 0.161], bandit: [1.139, 0.898, 0.197], bane: [0.769, 0.996, 0.192], bravo: [0.744, 0.996, 0.192],
+  brigade: [0.706, 0.996, 0.264], bully: [1.119, 0.747, 0.233], corleone: [1.044, 0.997, 0.289], criminal: [0.786, 0.693, 0.044],
+  crook: [0.761, 0.996, 0.514], cutthroat: [0.717, 0.996, 0.258], delinquent: [0.714, 0.996, 0.300], desperado: [0.847, 0.997, 0.136],
+  elchapo: [0.694, 0.996, 0.181], felon: [0.775, 0.996, 0.253], gangbanger: [0.922, 0.997, 0.194], gangsta: [0.700, 0.810, 0.175],
+  gangster: [0.875, 0.565, 0.056], goon: [0.861, 0.910, 0.233], gorilla: [0.797, 0.997, 0.278], gunman: [0.694, 0.996, 0.206],
+  highwayman: [0.803, 0.997, 0.269], hood: [0.731, 0.833, 0.175], hoodlum: [1.008, 0.898, 0.286], hooligan: [0.747, 0.993, 0.200],
+  kingpin: [0.789, 0.996, 0.225], lawbreaker: [0.714, 0.996, 0.194], mafioso: [0.728, 0.996, 0.244], malefactor: [0.589, 0.995, 0.206],
+  maniac: [0.619, 0.996, 0.036], mobster: [0.825, 0.980, 0.214], mugger: [0.617, 0.995, 0.203], offender: [0.911, 0.869, 0.289],
+  outlaw: [0.803, 0.997, 0.242], pabloescobar: [0.644, 0.996, 0.239], perp: [0.789, 0.996, 0.231], perpetrator: [0.794, 0.997, 0.161],
+  pickpocket: [0.769, 0.996, 0.322], pirate: [1.025, 0.919, 0.197], psycho: [0.944, 0.997, 0.269], punk: [0.597, 0.995, 0.261],
+  racketeer: [0.653, 0.996, 0.117], robber: [0.781, 0.996, 0.275], roughneck: [0.725, 0.996, 0.172], rowdyperson: [0.775, 0.996, 0.222],
+  ruffian: [0.839, 0.864, 0.178], scoundrel: [0.894, 0.997, 0.208], swindler: [0.778, 0.996, 0.253], thanos: [0.636, 0.996, 0.289],
+  thegodfather: [1.067, 0.997, 0.494], thejoker: [0.722, 0.996, 0.183], thief: [0.956, 0.997, 0.286], thug: [0.792, 0.761, 0.536],
+  tonymontana: [0.739, 0.996, 0.372], toughguy: [0.742, 0.996, 0.350], toughie: [0.678, 0.996, 0.211], vandal: [0.727, 0.996, 0.195],
+  vigilante: [0.728, 0.996, 0.175], villain: [0.722, 0.977, 0.400], vinnie: [0.942, 0.923, 0.183], yardie: [0.733, 0.996, 0.236],
+};
+ENEMY_MUZZLE.malefactor = [1.117, 0.998, 0.417]; // swing2 weapon edge
+ENEMY_MUZZLE.maniac = [0.886, 0.800, 0.780]; // swing2 weapon edge
+ENEMY_MUZZLE.psycho = [1.036, 0.997, 0.244]; // swing2 weapon edge
+const PLAYER_MUZZLE: Record<string, [number, number, number]> = {
+  energy: [0.944, 0.010, 0.233],
+  heavy: [1.058, 0.000, 0.359],
+  launcher: [0.814, 0.000, 0.175],
+  melee: [0.725, 0.000, 0.056],
+  pistol: [0.892, 0.000, 0.156],
+  rifle: [0.828, 0.000, 0.233],
+  shotgun: [0.864, 0.000, 0.192],
+  smg: [0.728, 0.000, 0.200],
+  sniper: [1.108, 0.000, 0.200],
+  meleeSwing: [0.933, 0.000, 0.714],
+};
+
+// enemy slug -> weapon sound (by his level weapon)
+const ENEMY_SFX: Record<string, string> = {
+  thug: 'melee_metal', gangster: 'melee_metal', criminal: 'melee_slice', villain: 'melee_chain',
+  bandit: 'pistol', kingpin: 'shotgun', assassin: 'pistol', thief: 'smg', hoodlum: 'shotgun',
+  pirate: 'pistol', bully: 'smg', vinnie: 'rifle', offender: 'rifle', hood: 'melee_slice',
+  mobster: 'shotgun', gangsta: 'smg', hooligan: 'rifle', corleone: 'shotgun', goon: 'rifle',
+  ruffian: 'shotgun', gangbanger: 'sniper', toughguy: 'heavy', gorilla: 'rifle', elchapo: 'sniper',
+  punk: 'rifle', roughneck: 'sniper', rowdyperson: 'sniper', yardie: 'heavy', perpetrator: 'sniper',
+  tonymontana: 'heavy', vigilante: 'sniper', scoundrel: 'rifle', robber: 'heavy', toughie: 'rifle',
+  felon: 'heavy', pabloescobar: 'rifle', outlaw: 'rifle', crook: 'heavy', cutthroat: 'grenade',
+  brigade: 'pistol', mafioso: 'grenade', thejoker: 'sniper', perp: 'sniper', mugger: 'smg',
+  lawbreaker: 'sniper', racketeer: 'launcher', desperado: 'launcher', bane: 'plasma',
+  highwayman: 'electric', gunman: 'laser', vandal: 'cryo', pickpocket: 'electric',
+  swindler: 'laser', thanos: 'laser', malefactor: 'blast', bravo: 'laser', delinquent: 'blast',
+  maniac: 'slash', psycho: 'gauntlet', thegodfather: 'plasma',
+};
+
+function playerSfx(weaponId: string | null | undefined, type: string, kind: string): string {
+  const id = (weaponId || '').toLowerCase();
+  if (kind === 'blast' && /gauntlet/.test(id)) return 'gauntlet';
+  if (kind !== 'bullet' && kind !== 'melee') return kind; // plasma/laser/electric/cryo/blast/slash/rocket->launcher below
+  if (type === 'melee') {
+    if (/chain/.test(id)) return 'melee_chain';
+    if (/knife|machete|katana|axe|blade|sword|chainsaw|switchblade/.test(id)) return 'melee_slice';
+    if (/bat|bottle|knuckle|fist/.test(id)) return 'melee_thud';
+    return 'melee_metal'; // pipe/crowbar/tire iron/baton
+  }
+  return type; // pistol/shotgun/smg/rifle/sniper/heavy/launcher
+}
+
+let sfxPlayers: any[] = [];
+function playFightSfx(name: string, muted: boolean) {
+  if (muted || !FIGHT_SFX[name]) return;
+  try {
+    const player: any = createAudioPlayer(FIGHT_SFX[name]);
+    player.volume = 0.85;
+    sfxPlayers.push(player);
+    player.play();
+    setTimeout(() => {
+      try { player.release(); } catch (e) {}
+      sfxPlayers = sfxPlayers.filter((x) => x !== player);
+    }, 2500);
+  } catch (e) {}
+}
+
+interface Pt { x: number; bottom: number }
+// fighter box: width 0.46W, height 250, bottom 22, enemy left -0.02W / player right -0.02W.
+// Sprite is contain-fit (centered) inside that box; convert sprite fraction to stage point.
+function spritePoint(side: 'enemy' | 'player', anchor: [number, number, number], fx: number, fy: number): Pt {
+  const boxW = W * 0.46, boxH = 250;
+  const boxLeft = side === 'enemy' ? -W * 0.02 : W * 0.56;
+  const rw = Math.min(boxW, boxH * anchor[0]);
+  const rh = rw / anchor[0];
+  return {
+    x: boxLeft + (boxW - rw) / 2 + fx * rw,
+    bottom: 22 + (boxH - rh) / 2 + (1 - fy) * rh,
+  };
+}
+function muzzlePoint(side: 'enemy' | 'player', anchor: [number, number, number]): Pt {
+  return spritePoint(side, anchor, anchor[1], anchor[2]);
+}
+function chestPoint(side: 'enemy' | 'player', anchor: [number, number, number]): Pt {
+  return spritePoint(side, anchor, side === 'enemy' ? 0.42 : 0.58, 0.34);
+}
+
+function Projectile({ kind, color, dir, prog, from, to }: { kind: string; color: string; dir: 1 | -1; prog: number; from: Pt; to: Pt }) {
+  // prog 0..6. Origin = weapon muzzle tip, target = opponent chest.
   if (kind === 'melee') return null;
-  const startX = dir === 1 ? W * 0.36 : W * 0.66;
-  const endX = dir === 1 ? Math.min(startX + prog * W * 0.055, W * 0.74) : Math.max(startX - prog * W * 0.055, W * 0.28);
-  const y = 118;
+  const t = Math.min(1, prog / 6);
+  const head: Pt = { x: from.x + (to.x - from.x) * t, bottom: from.bottom + (to.bottom - from.bottom) * t };
+  const dx = head.x - from.x;
+  const dyScreen = -(head.bottom - from.bottom);
+  const len = Math.max(2, Math.hypot(dx, dyScreen));
+  const angle = (Math.atan2(dyScreen, dx) * 180) / Math.PI;
+  const flash = prog < 2 && (
+    <View pointerEvents="none" style={{ position: 'absolute', left: from.x - 15, bottom: from.bottom - 15, width: 30, height: 30, borderRadius: 15, backgroundColor: '#fff0aa', opacity: 0.95, shadowColor: color, shadowOpacity: 1, shadowRadius: 14, elevation: 6 }} />
+  );
   if (kind === 'laser' || kind === 'plasma' || kind === 'cryo') {
     const h = kind === 'plasma' ? 14 : kind === 'cryo' ? 10 : 6;
     return (
-      <View pointerEvents="none" style={{ position: 'absolute', left: Math.min(startX, endX), top: y - h / 2, width: Math.abs(endX - startX), height: h, borderRadius: h / 2, backgroundColor: color, opacity: 0.9, shadowColor: color, shadowOpacity: 1, shadowRadius: 12, elevation: 6 }}>
-        <View style={{ position: 'absolute', left: 0, right: 0, top: h / 2 - 1.5, height: 3, borderRadius: 2, backgroundColor: '#ffffff' }} />
-        <View style={{ position: 'absolute', right: dir === 1 ? -10 : undefined, left: dir === -1 ? -10 : undefined, top: -6, width: h + 12, height: h + 12, borderRadius: (h + 12) / 2, backgroundColor: color, opacity: 0.85 }} />
-      </View>
+      <>
+        {flash}
+        <View pointerEvents="none" style={{ position: 'absolute', left: from.x, bottom: from.bottom - h / 2, width: len, height: h, borderRadius: h / 2, backgroundColor: color, opacity: 0.9, shadowColor: color, shadowOpacity: 1, shadowRadius: 12, elevation: 6, transformOrigin: '0% 50%', transform: [{ rotate: `${angle}deg` }] }}>
+          <View style={{ position: 'absolute', left: 0, right: 0, top: h / 2 - 1.5, height: 3, borderRadius: 2, backgroundColor: '#ffffff' }} />
+        </View>
+        <View pointerEvents="none" style={{ position: 'absolute', left: head.x - (h + 12) / 2, bottom: head.bottom - (h + 12) / 2, width: h + 12, height: h + 12, borderRadius: (h + 12) / 2, backgroundColor: color, opacity: 0.85 }} />
+      </>
     );
   }
   if (kind === 'electric') {
     const segs = [];
-    const n = Math.max(2, Math.floor(Math.abs(endX - startX) / 22));
+    const n = Math.max(2, Math.floor(len / 22));
     for (let i = 0; i < n; i++) {
-      const x = startX + dir * i * 22;
-      const off = ((i + prog) % 3 - 1) * 12;
+      const f = i / n;
+      const x = from.x + dx * f;
+      const b = from.bottom + (head.bottom - from.bottom) * f + ((i + prog) % 3 - 1) * 12;
       segs.push(
-        <View key={i} pointerEvents="none" style={{ position: 'absolute', left: Math.min(x, x + dir * 24), top: y + off, width: 26, height: 4, borderRadius: 2, backgroundColor: color, transform: [{ rotate: `${dir * (off > 0 ? 24 : off < 0 ? -24 : 0)}deg` }], shadowColor: color, shadowOpacity: 1, shadowRadius: 8, elevation: 6 }} />
+        <View key={i} pointerEvents="none" style={{ position: 'absolute', left: x, bottom: b, width: 26, height: 4, borderRadius: 2, backgroundColor: color, transformOrigin: '0% 50%', transform: [{ rotate: `${angle + ((i + prog) % 3 - 1) * 24}deg` }], shadowColor: color, shadowOpacity: 1, shadowRadius: 8, elevation: 6 }} />
       );
     }
-    return <>{segs}</>;
+    return <>{flash}{segs}</>;
   }
   if (kind === 'blast' || kind === 'slash') {
-    const cx = startX + dir * prog * W * 0.05;
     const r = 16 + prog * 5;
     return (
-      <View pointerEvents="none" style={{ position: 'absolute', left: cx - r, top: y - r, width: r * 2, height: r * 2, borderRadius: r, backgroundColor: color, opacity: 0.75, borderWidth: 3, borderColor: '#ffffff', shadowColor: color, shadowOpacity: 1, shadowRadius: 14, elevation: 6 }} />
+      <>
+        {flash}
+        <View pointerEvents="none" style={{ position: 'absolute', left: head.x - r, bottom: head.bottom - r, width: r * 2, height: r * 2, borderRadius: r, backgroundColor: color, opacity: 0.75, borderWidth: 3, borderColor: '#ffffff', shadowColor: color, shadowOpacity: 1, shadowRadius: 14, elevation: 6 }} />
+      </>
     );
   }
   if (kind === 'rocket' || kind === 'grenade') {
-    const cx = startX + dir * prog * W * 0.052;
-    const cy = kind === 'grenade' ? y - Math.sin((prog / 6) * Math.PI) * 34 : y;
+    const cy = head.bottom + (kind === 'grenade' ? Math.sin(t * Math.PI) * 34 : 0);
     return (
       <>
-        {[0, 1, 2].map((i) => (
-          <View key={i} pointerEvents="none" style={{ position: 'absolute', left: cx - dir * (34 + i * 22) - 10, top: cy - 10, width: 20 + i * 6, height: 20 + i * 6, borderRadius: 16, backgroundColor: 'rgba(190,190,200,0.45)' }} />
-        ))}
-        <View pointerEvents="none" style={{ position: 'absolute', left: cx - 22, top: cy - 9, width: 44, height: 18, borderRadius: 9, backgroundColor: kind === 'rocket' ? '#46503c' : '#3c4632', borderWidth: 2, borderColor: '#1e1e1e' }}>
+        {flash}
+        {[0, 1, 2].map((i) => {
+          const f = Math.max(0, t - 0.12 * (i + 1));
+          const sx = from.x + (to.x - from.x) * f;
+          const sb = from.bottom + (to.bottom - from.bottom) * f + (kind === 'grenade' ? Math.sin(f * Math.PI) * 34 : 0);
+          return <View key={i} pointerEvents="none" style={{ position: 'absolute', left: sx - 10 - i * 3, bottom: sb - 10 - i * 3, width: 20 + i * 6, height: 20 + i * 6, borderRadius: 16, backgroundColor: 'rgba(190,190,200,0.45)' }} />;
+        })}
+        <View pointerEvents="none" style={{ position: 'absolute', left: head.x - 22, bottom: cy - 9, width: 44, height: 18, borderRadius: 9, backgroundColor: kind === 'rocket' ? '#46503c' : '#3c4632', borderWidth: 2, borderColor: '#1e1e1e', transformOrigin: '50% 50%', transform: [{ rotate: `${angle}deg` }] }}>
           <View style={{ position: 'absolute', right: dir === 1 ? -8 : undefined, left: dir === -1 ? -8 : undefined, top: 2, width: 12, height: 12, borderRadius: 6, backgroundColor: '#963228' }} />
         </View>
       </>
     );
   }
-  // bullet tracer + muzzle flash
+  // bullet tracer from muzzle to head + muzzle flash at muzzle
+  const tailLen = Math.min(48, len);
   return (
     <>
-      {prog < 2 && (
-        <View pointerEvents="none" style={{ position: 'absolute', left: startX - 14, top: y - 14, width: 28, height: 28, borderRadius: 14, backgroundColor: '#fff0aa', opacity: 0.95, shadowColor: '#ffd23c', shadowOpacity: 1, shadowRadius: 14, elevation: 6 }} />
-      )}
-      <View pointerEvents="none" style={{ position: 'absolute', left: Math.min(endX, endX - dir * 44), top: y - 2, width: 44, height: 4, borderRadius: 2, backgroundColor: '#ffe678' }} />
-      <View pointerEvents="none" style={{ position: 'absolute', left: endX - 4, top: y - 4, width: 8, height: 8, borderRadius: 4, backgroundColor: '#ffffdc' }} />
+      {flash}
+      <View pointerEvents="none" style={{ position: 'absolute', left: head.x - dir * tailLen, bottom: head.bottom - 2, width: tailLen, height: 4, borderRadius: 2, backgroundColor: '#ffe678', transformOrigin: dir === 1 ? '100% 50%' : '0% 50%', transform: [{ rotate: `${angle}deg` }] }} />
+      <View pointerEvents="none" style={{ position: 'absolute', left: head.x - 4, bottom: head.bottom - 4, width: 8, height: 8, borderRadius: 4, backgroundColor: '#ffffdc' }} />
     </>
   );
 }
@@ -215,6 +332,7 @@ export default function FightScene(props: Props) {
   const isVictory = battle.status === 'won';
   const isDefeat = battle.status === 'lost';
 
+  const isMuted = useGameStore((s: any) => s.isMuted);
   const [phase, setPhase] = useState<Phase>('idle');
   const [prog, setProg] = useState(0);
   const timers = useRef<any[]>([]);
@@ -230,7 +348,15 @@ export default function FightScene(props: Props) {
     if (hasEnemyTurn) seq.push(['eAtk', 560], ['pReact', 480]);
     let t = 0;
     seq.forEach(([p, dur]) => {
-      timers.current.push(setTimeout(() => { setPhase(p); setProg(0); }, t));
+      timers.current.push(setTimeout(() => {
+        setPhase(p); setProg(0);
+        // weapon-matched SFX at the animation moment
+        const wm = weaponMeta(props.equippedWeapon);
+        if (p === 'pAtk') playFightSfx(playerSfx(props.equippedWeapon, wm[0], wm[1] === 'rocket' ? 'launcher' : wm[1]), isMuted);
+        else if (p === 'eAtk') playFightSfx(ENEMY_SFX[slug] || 'pistol', isMuted);
+        else if (p === 'eReact') playFightSfx(anim.playerMiss ? 'miss' : 'hit', isMuted);
+        else if (p === 'pReact') playFightSfx(anim.enemyMiss ? 'miss' : 'hit', isMuted);
+      }, t));
       t += dur;
     });
     timers.current.push(setTimeout(() => setPhase('idle'), t));
@@ -307,8 +433,8 @@ export default function FightScene(props: Props) {
           )}
         </View>
 
-        {phase === 'pAtk' && <Projectile kind={wMeta[1]} color={wMeta[2]} dir={-1} prog={prog} />}
-        {phase === 'eAtk' && <Projectile kind={meta[2]} color={meta[3]} dir={1} prog={prog} />}
+        {phase === 'pAtk' && <Projectile kind={wMeta[1]} color={wMeta[2]} dir={-1} prog={prog} from={muzzlePoint('player', PLAYER_MUZZLE[wMeta[0] === 'melee' && wMeta[1] !== 'melee' ? 'meleeSwing' : wMeta[0]] || PLAYER_MUZZLE.pistol)} to={chestPoint('enemy', ENEMY_MUZZLE[slug] || ENEMY_MUZZLE.thug)} />}
+        {phase === 'eAtk' && <Projectile kind={meta[2]} color={meta[3]} dir={1} prog={prog} from={muzzlePoint('enemy', ENEMY_MUZZLE[slug] || ENEMY_MUZZLE.thug)} to={chestPoint('player', PLAYER_MUZZLE[wMeta[0]] || PLAYER_MUZZLE.pistol)} />}
 
         {phase === 'eReact' && anim?.playerMiss && <Text style={[styles.floatText, { left: W * 0.1 }]}>MISS!</Text>}
         {phase === 'eReact' && anim && anim.playerDamage !== null && (
