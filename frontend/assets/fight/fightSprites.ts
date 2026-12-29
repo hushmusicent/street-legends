@@ -5,6 +5,17 @@ export const PLAYER_SPRITES: Record<string, any> = {
   dodge: require('./player-dodge.webp'),
   hit: require('./player-hit.webp'),
 };
+export const PLAYER_WEAPON_SPRITES: Record<string, Record<string, any>> = {
+  pistol: PLAYER_SPRITES,
+  shotgun: { shoot: require('./player-shotgun-shoot.webp'), dodge: require('./player-shotgun-dodge.webp'), hit: require('./player-shotgun-hit.webp') },
+  rifle: { shoot: require('./player-rifle-shoot.webp'), dodge: require('./player-rifle-dodge.webp'), hit: require('./player-rifle-hit.webp') },
+  sniper: { shoot: require('./player-sniper-shoot.webp'), dodge: require('./player-sniper-dodge.webp'), hit: require('./player-sniper-hit.webp') },
+  smg: { shoot: require('./player-smg-shoot.webp'), dodge: require('./player-smg-dodge.webp'), hit: require('./player-smg-hit.webp') },
+  heavy: { shoot: require('./player-heavy-shoot.webp'), dodge: require('./player-heavy-dodge.webp'), hit: require('./player-heavy-hit.webp') },
+  launcher: { shoot: require('./player-launcher-shoot.webp'), dodge: require('./player-launcher-dodge.webp'), hit: require('./player-launcher-hit.webp') },
+  energy: { shoot: require('./player-energy-shoot.webp'), dodge: require('./player-energy-dodge.webp'), hit: require('./player-energy-hit.webp') },
+  melee: { shoot: require('./player-melee-shoot.webp'), swing1: require('./player-melee-swing1.webp'), swing2: require('./player-melee-swing2.webp'), swing3: require('./player-melee-swing3.webp'), dodge: require('./player-melee-dodge.webp'), hit: require('./player-melee-hit.webp') },
+};
 export const ENEMY_SPRITES: Record<string, Record<string, any>> = {
   thug: { shoot: require('./thug-shoot.webp'), dodge: require('./thug-dodge.webp'), hit: require('./thug-hit.webp'), dead: require('./thug-dead.webp'), swing1: require('./thug-swing1.webp'), swing2: require('./thug-swing2.webp'), swing3: require('./thug-swing3.webp') },
   gangster: { shoot: require('./gangster-shoot.webp'), dodge: require('./gangster-dodge.webp'), hit: require('./gangster-hit.webp'), dead: require('./gangster-dead.webp'), swing1: require('./gangster-swing1.webp'), swing2: require('./gangster-swing2.webp'), swing3: require('./gangster-swing3.webp') },

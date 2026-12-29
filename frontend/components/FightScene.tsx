@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Image, TouchableOpacity, ScrollView, Dimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { FIGHT_BG, PLAYER_SPRITES, ENEMY_SPRITES } from '../assets/fight/fightSprites';
+import { FIGHT_BG, PLAYER_SPRITES, PLAYER_WEAPON_SPRITES, ENEMY_SPRITES } from '../assets/fight/fightSprites';
 import { getEnemyBattleImage } from '../assets/enemyImages';
 
 const { width: W } = Dimensions.get('window');
@@ -57,6 +57,61 @@ const NAME_TO_SLUG: Record<string, string> = {
   godfather: 'thegodfather', superpsycho: 'thegodfather',
 };
 
+
+const BOSS_SLUGS = new Set(['kingpin','vinnie','corleone','elchapo','tonymontana','pabloescobar','thejoker','bane','thanos','thegodfather']);
+
+// equipped weapon id -> [player sheet type, projectile kind, color] (all 104 catalog weapons)
+const WEAPON_META: Record<string, [string, string, string]> = {
+  broken_bottle: ['melee','melee','#ffffff'], lead_pipe: ['melee','melee','#ffffff'], pocket_knife: ['melee','melee','#ffffff'], crowbar: ['melee','melee','#ffffff'],
+  tire_iron: ['melee','melee','#ffffff'], machete: ['melee','melee','#ffffff'], police_baton: ['melee','melee','#ffffff'], steel_chain: ['melee','melee','#ffffff'],
+  combat_knife: ['melee','melee','#ffffff'], saturday_special: ['pistol','bullet','#ffe678'], sawed_off_shotgun: ['shotgun','bullet','#ffe678'], colt_1911: ['pistol','bullet','#ffe678'],
+  butterfly_knife: ['melee','melee','#ffffff'], tec_9: ['smg','bullet','#ffe678'], magnum_357: ['pistol','bullet','#ffe678'], pump_shotgun: ['shotgun','bullet','#ffe678'],
+  mac_10: ['smg','bullet','#ffe678'], beretta_92: ['pistol','bullet','#ffe678'], katana: ['melee','melee','#ffffff'], mp5_navy: ['smg','bullet','#ffe678'],
+  ak47: ['rifle','bullet','#ffe678'], m4a1: ['rifle','bullet','#ffe678'], sig_sauer: ['pistol','bullet','#ffe678'], combat_axe: ['melee','melee','#ffffff'],
+  p90: ['smg','bullet','#ffe678'], auto_shotgun: ['shotgun','bullet','#ffe678'], g36c: ['rifle','bullet','#ffe678'], vector_smg: ['smg','bullet','#ffe678'],
+  aug_a3: ['rifle','bullet','#ffe678'], scar_h: ['rifle','bullet','#ffe678'], aa12: ['shotgun','bullet','#ffe678'], famas: ['rifle','bullet','#ffe678'],
+  fn_scar: ['rifle','bullet','#ffe678'], double_barrel: ['shotgun','bullet','#ffe678'], ump45: ['smg','bullet','#ffe678'], dragunov: ['sniper','bullet','#ffe678'],
+  galil: ['rifle','bullet','#ffe678'], m249: ['heavy','bullet','#ffe678'], mp7: ['smg','bullet','#ffe678'], hk416: ['rifle','bullet','#ffe678'],
+  m14_ebr: ['sniper','bullet','#ffe678'], tavor: ['rifle','bullet','#ffe678'], mk18: ['rifle','bullet','#ffe678'], r700: ['sniper','bullet','#ffe678'],
+  pkm: ['heavy','bullet','#ffe678'], awp: ['sniper','bullet','#ffe678'], acr: ['rifle','bullet','#ffe678'], m60: ['heavy','bullet','#ffe678'],
+  rpk: ['heavy','bullet','#ffe678'], mk14: ['sniper','bullet','#ffe678'], mg42: ['heavy','bullet','#ffe678'], barrett_m82: ['sniper','bullet','#ffe678'],
+  fn_minimi: ['heavy','bullet','#ffe678'], groza: ['rifle','bullet','#ffe678'], vssk: ['sniper','bullet','#ffe678'], negev: ['heavy','bullet','#ffe678'],
+  m110: ['sniper','bullet','#ffe678'], as_val: ['rifle','bullet','#ffe678'], qbu_88: ['sniper','bullet','#ffe678'], mg3: ['heavy','bullet','#ffe678'],
+  xm8: ['rifle','bullet','#ffe678'], an94: ['rifle','bullet','#ffe678'], chainsaw: ['melee','melee','#ffffff'], minigun: ['heavy','bullet','#ffe678'],
+  railgun_proto: ['energy','electric','#5ab4ff'], oicw: ['launcher','grenade','#ffaa46'], cheytac: ['sniper','bullet','#ffe678'], corner_shot: ['pistol','bullet','#ffe678'],
+  metal_storm: ['heavy','bullet','#ffe678'], xm25: ['launcher','grenade','#ffaa46'], psg1: ['sniper','bullet','#ffe678'], dsr50: ['sniper','bullet','#ffe678'],
+  ksg: ['shotgun','bullet','#ffe678'], kriss_super_v: ['smg','bullet','#ffe678'], m32_mgl: ['launcher','grenade','#ffaa46'], ots_03: ['sniper','bullet','#ffe678'],
+  rpg7: ['launcher','rocket','#ff8c28'], at4: ['launcher','rocket','#ff8c28'], carl_gustav: ['launcher','rocket','#ff8c28'], javelin: ['launcher','rocket','#ff8c28'],
+  plasma_cutter: ['energy','plasma','#ff8c28'], gauss_rifle: ['rifle','bullet','#ffe678'], laser_designator: ['energy','laser','#ff3232'], pulse_rifle: ['energy','laser','#ff3232'],
+  sonic_cannon: ['energy','blast','#50dcff'], cryo_gun: ['energy','cryo','#a0e6ff'], microwave_emitter: ['energy','laser','#ff9632'], emp_cannon: ['energy','electric','#be6eff'],
+  fusion_lance: ['energy','laser','#5ab4ff'], antimatter_pistol: ['energy','laser','#c878ff'], death_ray: ['energy','laser','#ff2828'], gravity_hammer: ['melee','blast','#5aaaff'],
+  void_blade: ['melee','slash','#be6eff'], quantum_rifle: ['energy','laser','#50dcff'], singularity_gun: ['energy','blast','#be6eff'], nova_cannon: ['energy','blast','#ff9632'],
+  reality_shredder: ['energy','blast','#be6eff'], omega_blade: ['melee','slash','#be6eff'], godslayer: ['melee','slash','#ffdc5a'], infinity_gauntlet: ['melee','blast','#ffc83c'],
+  rusty_pipe: ['melee','melee','#ffffff'], brass_knuckles: ['melee','melee','#ffffff'], switchblade: ['melee','melee','#ffffff'], baseball_bat: ['melee','melee','#ffffff'],
+};
+
+export function weaponMeta(weaponId?: string | null): [string, string, string] {
+  const id = (weaponId || '').toLowerCase().trim();
+  if (!id) return ['pistol', 'bullet', '#ffe678'];
+  if (WEAPON_META[id]) return WEAPON_META[id];
+  // keyword fallback for shop/other weapons not in the catalog map
+  if (/plasma/.test(id)) return ['energy', 'plasma', '#ff8c28'];
+  if (/laser|death_ray|pulse|quantum|antimatter|fusion/.test(id)) return ['energy', 'laser', '#ff3232'];
+  if (/gauss|railgun|emp|electric|tesla/.test(id)) return ['energy', 'electric', '#5ab4ff'];
+  if (/cryo|freeze|ice/.test(id)) return ['energy', 'cryo', '#a0e6ff'];
+  if (/nova|singularity|sonic|void|shredder/.test(id)) return ['energy', 'blast', '#ff9632'];
+  if (/gauntlet|hammer/.test(id)) return ['melee', 'blast', '#ffc83c'];
+  if (/blade|katana|sword|knife|machete|axe|bat|pipe|crowbar|chain|knuckle|bottle|chainsaw|baton/.test(id)) return ['melee', 'melee', '#ffffff'];
+  if (/rpg|rocket|javelin|at4|gustav|launcher/.test(id)) return ['launcher', 'rocket', '#ff8c28'];
+  if (/grenade|mgl|xm25|oicw/.test(id)) return ['launcher', 'grenade', '#ffaa46'];
+  if (/shotgun|aa12|ksg/.test(id)) return ['shotgun', 'bullet', '#ffe678'];
+  if (/sniper|dragunov|awp|barrett|cheytac|psg|dsr|svu|remington/.test(id)) return ['sniper', 'bullet', '#ffe678'];
+  if (/minigun|m249|m60|mg42|mg3|pkm|rpk|negev|minimi|machine/.test(id)) return ['heavy', 'bullet', '#ffe678'];
+  if (/smg|mp5|mp7|mac|tec|p90|vector|ump|kriss/.test(id)) return ['smg', 'bullet', '#ffe678'];
+  if (/pistol|revolver|magnum|colt|beretta|glock|desert|special/.test(id)) return ['pistol', 'bullet', '#ffe678'];
+  return ['rifle', 'bullet', '#ffe678'];
+}
+
 export function enemySlug(name: string): string {
   const norm = (name || '').toLowerCase().replace(/[^a-z]/g, '');
   if (NAME_TO_SLUG[norm]) return NAME_TO_SLUG[norm];
@@ -78,6 +133,7 @@ interface Props {
   playerName: string;
   playerLevel: number;
   profilePic?: string | null;
+  equippedWeapon?: string | null;
   enMax: number;
   skills: any[];
   showSkills: boolean;
@@ -197,10 +253,14 @@ export default function FightScene(props: Props) {
       : phase === 'eReact'
         ? anim?.playerMiss ? sprites.dodge : anim && anim.playerDamage !== null ? sprites.hit : sprites.shoot
         : sprites.shoot;
+  const wMeta = weaponMeta(props.equippedWeapon);
+  const pSprites = PLAYER_WEAPON_SPRITES[wMeta[0]] || PLAYER_SPRITES;
   const playerPose =
     phase === 'pReact'
-      ? anim?.enemyMiss ? PLAYER_SPRITES.dodge : PLAYER_SPRITES.hit
-      : PLAYER_SPRITES.shoot;
+      ? anim?.enemyMiss ? pSprites.dodge : pSprites.hit
+      : phase === 'pAtk' && pSprites.swing1
+        ? [pSprites.swing1, pSprites.swing2, pSprites.swing3][Math.min(Math.floor(prog / 2), 2)]
+        : pSprites.shoot;
 
   const eHpPct = Math.max(0, Math.min(1, battle.enemy_health / Math.max(1, battle.enemy_max_health)));
   const pHpPct = Math.max(0, Math.min(1, battle.player_health / Math.max(1, battle.player_max_health)));
@@ -213,7 +273,7 @@ export default function FightScene(props: Props) {
       <View style={styles.enemyPlate}>
         <View style={styles.plateRow}>
           <Text style={styles.enemyName} numberOfLines={1}>{battle.enemy_name}</Text>
-          <Text style={styles.enemyLevel}>Lv {meta[0]}{meta[0] % 10 === 0 ? ' BOSS' : ''}</Text>
+          <Text style={styles.enemyLevel}>Lv {meta[0]}{BOSS_SLUGS.has(slug) ? ' BOSS' : ''}</Text>
         </View>
         <View style={styles.barTrack}>
           <View style={[styles.barFill, { width: `${eHpPct * 100}%`, backgroundColor: '#eb3c3c' }]} />
@@ -247,7 +307,7 @@ export default function FightScene(props: Props) {
           )}
         </View>
 
-        {phase === 'pAtk' && <Projectile kind="bullet" color="#ffe678" dir={-1} prog={prog} />}
+        {phase === 'pAtk' && <Projectile kind={wMeta[1]} color={wMeta[2]} dir={-1} prog={prog} />}
         {phase === 'eAtk' && <Projectile kind={meta[2]} color={meta[3]} dir={1} prog={prog} />}
 
         {phase === 'eReact' && anim?.playerMiss && <Text style={[styles.floatText, { left: W * 0.1 }]}>MISS!</Text>}
