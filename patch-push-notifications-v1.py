@@ -98,6 +98,11 @@ def main():
         if "android.permission.POST_NOTIFICATIONS" not in perms:
             perms.append("android.permission.POST_NOTIFICATIONS")
             print("OK POST_NOTIFICATIONS permission added")
+        if Path("frontend/google-services.json").exists():
+            android["googleServicesFile"] = "./google-services.json"
+            print("OK googleServicesFile wired")
+        else:
+            print("NOTE google-services.json not in frontend/ yet - add before Android build")
         appjson.write_text(json.dumps(data, indent=2) + "\n")
     except Exception as e:
         warnings.append(f"app.json update failed: {e}")
